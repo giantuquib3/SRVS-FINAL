@@ -19,7 +19,7 @@ export const SYLLABUS_STATUS_LABEL: Record<string, string> = {
   DRAFT: 'Draft',
   SUBMITTED: 'Pending Dept. Head Approval',
   UNDER_REVIEW: 'Pending Dean Approval',
-  APPROVED: 'Approved (Effective)',
+  APPROVED: 'Approved',
   REJECTED: 'Rejected — Revision Required',
   ARCHIVED: 'Archived',
 };
@@ -36,8 +36,8 @@ export function getApprovalRouteLabel(
   }
   if (approvalStatus === SYLLABUS_STATUS.APPROVED) {
     return editorRole === 'DepartmentHead'
-      ? 'Approved by Dean (Effective)'
-      : 'Approved (Effective Syllabus)';
+      ? 'Approved by Dean'
+      : 'Approved';
   }
   if (approvalStatus === SYLLABUS_STATUS.REJECTED) {
     return editorRole === 'DepartmentHead'

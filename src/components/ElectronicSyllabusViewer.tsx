@@ -785,73 +785,84 @@ export default function ElectronicSyllabusViewer({
                 </section>
 
                 {/* PAGES 4-6: 7-Column Course Learning Plan Table */}
-                <section id="sec-learning-plan" className="scroll-mt-4 pt-2 overflow-x-auto">
-                  <table className="w-full border-collapse border border-black text-xs">
-                    <thead>
-                      <tr className="bg-[#D9D9D9] border-b border-black text-center">
-                        <th rowSpan={2} className="w-20 font-bold px-2 py-2 border-r border-black">
-                          Time Frame
-                        </th>
-                        <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
-                          Intended Learning Outcome
-                        </th>
-                        <th colSpan={3} className="w-24 font-bold px-1.5 py-1.5 border-r border-black border-b border-black">
-                          TOPIC – CILO Mapping
-                        </th>
-                        <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
-                          Assessment (Intended Learning Outcomes)
-                        </th>
-                        <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
-                          Teaching - Learning Activities
-                        </th>
-                        <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
-                          Learning Content
-                        </th>
-                        <th rowSpan={2} className="font-bold px-2 py-2">
-                          Resources
-                        </th>
-                      </tr>
-                      <tr className="bg-[#D9D9D9] border-b border-black text-center">
-                        <th className="w-8 font-normal py-1 border-r border-black">1</th>
-                        <th className="w-8 font-normal py-1 border-r border-black">2</th>
-                        <th className="w-8 font-normal py-1 border-r border-black">3</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {content.weeklyPlan.map((row, idx) => (
-                        <tr key={idx} className="border-b border-black last:border-b-0">
-                          <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
-                            {row.timeFrame?.trim() ? highlight(row.timeFrame) : <div className="h-10" />}
-                          </td>
-                          <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
-                            {highlight(row.intendedLearningOutcome)}
-                          </td>
-                          <td className="text-center border-r border-black align-middle font-bold">
-                            {row.ciloMapping.includes('1') ? '✔' : ''}
-                          </td>
-                          <td className="text-center border-r border-black align-middle font-bold">
-                            {row.ciloMapping.includes('2') ? '✔' : ''}
-                          </td>
-                          <td className="text-center border-r border-black align-middle font-bold">
-                            {row.ciloMapping.includes('3') ? '✔' : ''}
-                          </td>
-                          <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
-                            {highlight(row.assessment)}
-                          </td>
-                          <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
-                            {highlight(row.teachingLearningActivities)}
-                          </td>
-                          <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
-                            {highlight(row.learningContent)}
-                          </td>
-                          <td className="px-2 py-3 align-top whitespace-pre-line">
-                            {highlight(row.resources)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
+                {(() => {
+                  const maxMappedCilo = content.weeklyPlan.reduce(
+                    (max, r) =>
+                      r.ciloMapping.reduce((m, c) => Math.max(m, Number(c) || 0), max),
+                    0
+                  );
+                  const ciloColumns = Array.from(
+                    { length: Math.max(3, content.cilos.length, maxMappedCilo) },
+                    (_, i) => String(i + 1)
+                  );
+                  return (
+                    <section id="sec-learning-plan" className="scroll-mt-4 pt-2 overflow-x-auto">
+                      <table className="w-full border-collapse border border-black text-xs">
+                        <thead>
+                          <tr className="bg-[#D9D9D9] border-b border-black text-center">
+                            <th rowSpan={2} className="w-20 font-bold px-2 py-2 border-r border-black">
+                              Time Frame
+                            </th>
+                            <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
+                              Intended Learning Outcome
+                            </th>
+                            <th colSpan={ciloColumns.length} className="font-bold px-1.5 py-1.5 border-r border-black border-b border-black">
+                              TOPIC – CILO Mapping
+                            </th>
+                            <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
+                              Assessment (Intended Learning Outcomes)
+                            </th>
+                            <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
+                              Teaching - Learning Activities
+                            </th>
+                            <th rowSpan={2} className="font-bold px-2 py-2 border-r border-black">
+                              Learning Content
+                            </th>
+                            <th rowSpan={2} className="font-bold px-2 py-2">
+                              Resources
+                            </th>
+                          </tr>
+                          <tr className="bg-[#D9D9D9] border-b border-black text-center">
+                            {ciloColumns.map((cNum) => (
+                              <th key={cNum} className="w-8 font-normal py-1 border-r border-black">
+                                {cNum}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {content.weeklyPlan.map((row, idx) => (
+                            <tr key={idx} className="border-b border-black last:border-b-0">
+                              <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
+                                {row.timeFrame?.trim() ? highlight(row.timeFrame) : <div className="h-10" />}
+                              </td>
+                              <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
+                                {highlight(row.intendedLearningOutcome)}
+                              </td>
+                              {ciloColumns.map((cNum) => (
+                                <td key={cNum} className="text-center border-r border-black align-middle font-bold">
+                                  {row.ciloMapping.includes(cNum) ? '✔' : ''}
+                                </td>
+                              ))}
+                              <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
+                                {highlight(row.assessment)}
+                              </td>
+                              <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
+                                {highlight(row.teachingLearningActivities)}
+                              </td>
+                              <td className="px-2 py-3 border-r border-black align-top whitespace-pre-line">
+                                {highlight(row.learningContent)}
+                              </td>
+                              <td className="px-2 py-3 align-top whitespace-pre-line">
+                                {highlight(row.resources)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </section>
+                  );
+                })()}
 
                 {/* PAGES 7-8: INTEGRATION SCHEMES & OWAT GRADING SYSTEM */}
                 <section id="sec-integration" className="scroll-mt-4 space-y-6 pt-2">

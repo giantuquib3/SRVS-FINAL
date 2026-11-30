@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Plus, Trash2, Save, Send, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Plus, Trash2, Save, Send, ZoomIn, ZoomOut } from 'lucide-react';
 import { Alert, Badge, Field, FilterPills, PageHeader } from '@/components/ui';
 import {
   ElectronicSyllabusContent,
@@ -60,6 +60,62 @@ const PROFICIENCY_SPANS: Record<number, { label: string; rubric: string; span: n
   27: { label: 'PROFICIENT', rubric: '4', span: 8 },
   35: { label: 'EXPERT', rubric: '5', span: 6 },
 };
+
+const PEO_KEYS = ['peo1', 'peo2', 'peo3'] as const;
+type PeoKey = (typeof PEO_KEYS)[number];
+const PEO_LABELS: Record<PeoKey, string> = { peo1: 'PEO 1', peo2: 'PEO 2', peo3: 'PEO 3' };
+
+const CORE_VALUE_OPTIONS = [
+  'Interiority',
+  'Nationalism',
+  'Service',
+  'Pioneerism',
+  'Integrity',
+  'Reliability',
+  'Excellence',
+];
+
+function parseMappedPiloLetters(raw: string): string[] {
+  const seen = new Set<string>();
+  for (const part of String(raw || '').toLowerCase().split(/[^a-z]+/)) {
+    if (part.length === 1 && part >= 'a' && part <= 'l') {
+      seen.add(part);
+    }
+  }
+  return Array.from(seen).sort();
+}
+
+function CheckmarkToggle({
+  checked,
+  onToggle,
+  label,
+  compact = false,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  label: string;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+      className={`group inline-flex items-center justify-center rounded border transition-all cursor-pointer select-none ${
+        compact ? 'h-6 w-6' : 'h-7 w-7'
+      } ${
+        checked
+          ? 'bg-[#005A36] border-[#005A36] text-white shadow-sm hover:bg-[#00462A]'
+          : 'bg-white border-slate-300 text-transparent hover:border-[#005A36] hover:bg-emerald-50/70 hover:text-[#005A36]/40'
+      }`}
+    >
+      <Check className={compact ? 'h-3.5 w-3.5 stroke-[3]' : 'h-4 w-4 stroke-[3]'} />
+    </button>
+  );
+}
 
 export default function ElectronicSyllabusEditor({
   mode,
@@ -554,47 +610,139 @@ export default function ElectronicSyllabusEditor({
               </table>
 
               {/* Mapping of PILO and PEO (a-l) */}
-              <table className="w-full border-collapse border border-black text-xs sm:text-[13px]">
-                <thead>
-                  <tr className="bg-[#D9D9D9] border-b border-black">
-                    <th colSpan={4} className="text-left font-bold px-2.5 py-1">
-                      Mapping of Program Intended Learning Outcomes (PILO) and Program Educational Objectives (PEO)
-                    </th>
-                  </tr>
-                  <tr className="bg-[#BFBFBF] border-b border-black text-center">
-                    <th className="font-bold px-2.5 py-1 border-r border-black">Program Intended Learning Outcomes (PILO)</th>
-                    <th className="w-16 font-bold px-1.5 py-1 border-r border-black">PEO 1</th>
-                    <th className="w-16 font-bold px-1.5 py-1 border-r border-black">PEO 2</th>
-                    <th className="w-16 font-bold px-1.5 py-1">PEO 3</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {content.piloPeoMapping.map((row, idx) => (
-                    <tr key={row.letter} className="border-b border-black last:border-b-0">
-                      <td className="px-2.5 py-1.5 border-r border-black leading-snug">
-                        <div className="flex gap-2">
-                          <span className="w-5 text-right shrink-0">{row.letter}.</span>
-                          <span>{row.outcome}</span>
-                        </div>
-                      </td>
-                      {(['peo1', 'peo2', 'peo3'] as const).map((key) => (
-                        <td key={key} className="text-center border-r last:border-r-0 border-black">
-                          <input
-                            type="checkbox"
-                            checked={row[key]}
-                            onChange={(e) => {
-                              const next = [...content.piloPeoMapping];
-                              next[idx] = { ...next[idx], [key]: e.target.checked };
-                              setContent({ ...content, piloPeoMapping: next });
-                            }}
-                            className="w-4 h-4 accent-[#005A36] cursor-pointer"
-                          />
-                        </td>
-                      ))}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/50 px-3 py-1.5 font-sans text-[11px]">
+                  <span className="font-semibold text-[#005A36]">
+                    Select checkmarks (click cells or quick-select options):
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {PEO_KEYS.map((key) => {
+                      const count = content.piloPeoMapping.filter((r) => r[key]).length;
+                      const allChecked = content.piloPeoMapping.length > 0 && count === content.piloPeoMapping.length;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setContent({
+                              ...content,
+                              piloPeoMapping: content.piloPeoMapping.map((r) => ({ ...r, [key]: !allChecked })),
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                            allChecked
+                              ? 'bg-[#005A36] text-white border-[#005A36]'
+                              : count > 0
+                              ? 'bg-emerald-100 text-[#005A36] border-emerald-300 hover:bg-emerald-200/70'
+                              : 'bg-white text-slate-700 border-slate-300 hover:border-[#005A36] hover:text-[#005A36]'
+                          }`}
+                          title={allChecked ? `Uncheck all ${PEO_LABELS[key]}` : `Check all ${PEO_LABELS[key]}`}
+                        >
+                          {allChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                          <span>
+                            {PEO_LABELS[key]} ({count}/{content.piloPeoMapping.length})
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setContent({
+                          ...content,
+                          piloPeoMapping: content.piloPeoMapping.map((r) => ({
+                            ...r,
+                            peo1: false,
+                            peo2: false,
+                            peo3: false,
+                          })),
+                        })
+                      }
+                      className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-600 hover:border-rose-300 hover:text-rose-600 transition-colors cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                </div>
+
+                <table className="w-full border-collapse border border-black text-xs sm:text-[13px]">
+                  <thead>
+                    <tr className="bg-[#D9D9D9] border-b border-black">
+                      <th colSpan={4} className="text-left font-bold px-2.5 py-1">
+                        Mapping of Program Intended Learning Outcomes (PILO) and Program Educational Objectives (PEO)
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                    <tr className="bg-[#BFBFBF] border-b border-black text-center">
+                      <th className="font-bold px-2.5 py-1 border-r border-black">Program Intended Learning Outcomes (PILO)</th>
+                      {PEO_KEYS.map((key) => {
+                        const allChecked =
+                          content.piloPeoMapping.length > 0 && content.piloPeoMapping.every((r) => r[key]);
+                        return (
+                          <th key={key} className="w-16 font-bold p-0 border-r last:border-r-0 border-black">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setContent({
+                                  ...content,
+                                  piloPeoMapping: content.piloPeoMapping.map((r) => ({ ...r, [key]: !allChecked })),
+                                })
+                              }
+                              title={`Click to ${allChecked ? 'uncheck' : 'check'} all rows for ${PEO_LABELS[key]}`}
+                              className="w-full px-1.5 py-1 hover:bg-black/10 transition-colors cursor-pointer"
+                            >
+                              {PEO_LABELS[key]}
+                            </button>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {content.piloPeoMapping.map((row, idx) => {
+                      const rowAllChecked = row.peo1 && row.peo2 && row.peo3;
+                      return (
+                        <tr key={row.letter} className="border-b border-black last:border-b-0 hover:bg-emerald-50/20">
+                          <td className="px-2.5 py-1.5 border-r border-black leading-snug">
+                            <div className="flex items-start gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...content.piloPeoMapping];
+                                  next[idx] = {
+                                    ...next[idx],
+                                    peo1: !rowAllChecked,
+                                    peo2: !rowAllChecked,
+                                    peo3: !rowAllChecked,
+                                  };
+                                  setContent({ ...content, piloPeoMapping: next });
+                                }}
+                                title={`Click to ${rowAllChecked ? 'uncheck' : 'check'} all PEOs for PILO ${row.letter}`}
+                                className="w-5 text-right shrink-0 font-semibold hover:text-[#005A36] hover:underline cursor-pointer"
+                              >
+                                {row.letter}.
+                              </button>
+                              <span>{row.outcome}</span>
+                            </div>
+                          </td>
+                          {PEO_KEYS.map((key) => (
+                            <td key={key} className="text-center border-r last:border-r-0 border-black p-1 align-middle">
+                              <CheckmarkToggle
+                                checked={row[key]}
+                                label={`PILO ${row.letter} — ${PEO_LABELS[key]}`}
+                                onToggle={() => {
+                                  const next = [...content.piloPeoMapping];
+                                  next[idx] = { ...next[idx], [key]: !row[key] };
+                                  setContent({ ...content, piloPeoMapping: next });
+                                }}
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
               {/* COURSE OVERVIEW */}
               <table className="w-full border-collapse border-2 border-black text-xs sm:text-[13px]">
@@ -680,7 +828,36 @@ export default function ElectronicSyllabusEditor({
                     ))}
                   </tbody>
                 </table>
-                <div className="flex justify-end font-sans">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-sans">
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const letter = e.target.value;
+                      if (!letter) return;
+                      const match = content.piloPeoMapping.find((p) => p.letter === letter);
+                      if (!match) return;
+                      const formattedPilo = `${match.letter}. ${match.outcome}`;
+                      const emptyIdx = content.piloStandards.findIndex((r) => !r.pilo.trim() && !r.standard.trim());
+                      if (emptyIdx !== -1) {
+                        const next = [...content.piloStandards];
+                        next[emptyIdx] = { ...next[emptyIdx], pilo: formattedPilo };
+                        setContent({ ...content, piloStandards: next });
+                      } else {
+                        setContent({
+                          ...content,
+                          piloStandards: [...content.piloStandards, { pilo: formattedPilo, standard: '' }],
+                        });
+                      }
+                    }}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 focus:border-[#005A36] focus:outline-none max-w-xs"
+                  >
+                    <option value="">+ Quick-insert PILO (a–l)...</option>
+                    {content.piloPeoMapping.map((p) => (
+                      <option key={p.letter} value={p.letter}>
+                        {p.letter}. {p.outcome.slice(0, 65)}...
+                      </option>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     onClick={() =>
@@ -696,13 +873,61 @@ export default function ElectronicSyllabusEditor({
 
               {/* COURSE INTENDED LEARNING OUTCOMES (CILO) */}
               <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/50 px-3 py-1.5 font-sans text-[11px]">
+                  <span className="font-semibold text-[#005A36]">
+                    Click PILO letters (a–l) and PEO checkboxes to map each CILO:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {PEO_KEYS.map((key) => {
+                      const count = content.cilos.filter((r) => r[key]).length;
+                      const allChecked = content.cilos.length > 0 && count === content.cilos.length;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setContent({
+                              ...content,
+                              cilos: content.cilos.map((r) => ({ ...r, [key]: !allChecked })),
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                            allChecked
+                              ? 'bg-[#005A36] text-white border-[#005A36]'
+                              : count > 0
+                              ? 'bg-emerald-100 text-[#005A36] border-emerald-300 hover:bg-emerald-200/70'
+                              : 'bg-white text-slate-700 border-slate-300 hover:border-[#005A36] hover:text-[#005A36]'
+                          }`}
+                        >
+                          {allChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                          <span>
+                            {PEO_LABELS[key]} ({count}/{content.cilos.length})
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setContent({
+                          ...content,
+                          cilos: content.cilos.map((r) => ({ ...r, peo1: false, peo2: false, peo3: false })),
+                        })
+                      }
+                      className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-600 hover:border-rose-300 hover:text-rose-600 transition-colors cursor-pointer"
+                    >
+                      Clear PEOs
+                    </button>
+                  </div>
+                </div>
+
                 <table className="w-full border-collapse border-2 border-black text-xs sm:text-[13px]">
                   <thead>
                     <tr className="bg-[#D9D9D9] border-b border-black text-center">
                       <th rowSpan={2} className="font-bold px-2.5 py-1.5 border-r border-black uppercase">
                         COURSE INTENDED LEARNING OUTCOMES
                       </th>
-                      <th rowSpan={2} className="w-28 font-bold px-2 py-1.5 border-r border-black uppercase">
+                      <th rowSpan={2} className="w-44 font-bold px-2 py-1.5 border-r border-black uppercase">
                         MAPPED PILO
                       </th>
                       <th colSpan={3} className="font-bold px-2 py-1 border-r border-black border-b border-black uppercase">
@@ -711,73 +936,136 @@ export default function ElectronicSyllabusEditor({
                       <th rowSpan={2} className="w-10" />
                     </tr>
                     <tr className="bg-[#D9D9D9] border-b-2 border-black text-center text-[11px]">
-                      <th className="w-14 font-bold py-1 border-r border-black">PEO 1</th>
-                      <th className="w-14 font-bold py-1 border-r border-black">PEO 2</th>
-                      <th className="w-14 font-bold py-1 border-r border-black">PEO 3</th>
+                      {PEO_KEYS.map((key) => {
+                        const allChecked = content.cilos.length > 0 && content.cilos.every((r) => r[key]);
+                        return (
+                          <th key={key} className="w-14 font-bold p-0 border-r border-black">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setContent({
+                                  ...content,
+                                  cilos: content.cilos.map((r) => ({ ...r, [key]: !allChecked })),
+                                })
+                              }
+                              title={`Click to ${allChecked ? 'uncheck' : 'check'} all CILOs for ${PEO_LABELS[key]}`}
+                              className="w-full py-1 hover:bg-black/10 transition-colors cursor-pointer"
+                            >
+                              {PEO_LABELS[key]}
+                            </button>
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody>
-                    {content.cilos.map((row, idx) => (
-                      <tr key={idx} className="border-b border-black last:border-b-0">
-                        <td className="p-1.5 border-r border-black align-top">
-                          {idx === 0 && (
-                            <div className="italic text-xs mb-1 px-1">
-                              Within and upon completion of this course, the students are expected to:
+                    {content.cilos.map((row, idx) => {
+                      const selectedPilos = parseMappedPiloLetters(row.mappedPilo);
+                      return (
+                        <tr key={idx} className="border-b border-black last:border-b-0">
+                          <td className="p-1.5 border-r border-black align-top">
+                            {idx === 0 && (
+                              <div className="italic text-xs mb-1 px-1">
+                                Within and upon completion of this course, the students are expected to:
+                              </div>
+                            )}
+                            <div className="mb-1 px-1 font-sans">
+                              <span className="inline-block rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                CILO {idx + 1}
+                              </span>
                             </div>
-                          )}
-                          <textarea
-                            rows={2}
-                            value={row.description}
-                            onChange={(e) => {
-                              const next = [...content.cilos];
-                              next[idx] = { ...next[idx], description: e.target.value };
-                              setContent({ ...content, cilos: next });
-                            }}
-                            placeholder={`CILO ${idx + 1} statement...`}
-                            className={cellInput}
-                          />
-                        </td>
-                        <td className="p-1 border-r border-black align-middle">
-                          <input
-                            type="text"
-                            value={row.mappedPilo}
-                            onChange={(e) => {
-                              const next = [...content.cilos];
-                              next[idx] = { ...next[idx], mappedPilo: e.target.value };
-                              setContent({ ...content, cilos: next });
-                            }}
-                            placeholder="a, c, g"
-                            className={`${cellInput} text-center`}
-                          />
-                        </td>
-                        {(['peo1', 'peo2', 'peo3'] as const).map((key) => (
-                          <td key={key} className="text-center border-r border-black align-middle">
-                            <input
-                              type="checkbox"
-                              checked={row[key]}
+                            <textarea
+                              rows={2}
+                              value={row.description}
                               onChange={(e) => {
                                 const next = [...content.cilos];
-                                next[idx] = { ...next[idx], [key]: e.target.checked };
+                                next[idx] = { ...next[idx], code: `CILO ${idx + 1}`, description: e.target.value };
                                 setContent({ ...content, cilos: next });
                               }}
-                              className="w-4 h-4 accent-[#005A36] cursor-pointer"
+                              placeholder={`CILO ${idx + 1} statement...`}
+                              className={cellInput}
                             />
                           </td>
-                        ))}
-                        <td className="text-center align-middle p-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setContent({ ...content, cilos: content.cilos.filter((_, i) => i !== idx) })
-                            }
-                            className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                            title="Remove CILO"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                          <td className="p-1.5 border-r border-black align-middle font-sans">
+                            <div className="grid grid-cols-6 gap-1">
+                              {content.piloPeoMapping.map((p) => {
+                                const active = selectedPilos.includes(p.letter);
+                                return (
+                                  <button
+                                    key={p.letter}
+                                    type="button"
+                                    role="checkbox"
+                                    aria-checked={active}
+                                    title={`${p.letter}. ${p.outcome}`}
+                                    onClick={() => {
+                                      const nextSet = new Set(selectedPilos);
+                                      if (active) nextSet.delete(p.letter);
+                                      else nextSet.add(p.letter);
+                                      const next = [...content.cilos];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        mappedPilo: Array.from(nextSet).sort().join(', '),
+                                      };
+                                      setContent({ ...content, cilos: next });
+                                    }}
+                                    className={`h-6 rounded border text-[11px] font-bold transition-colors cursor-pointer ${
+                                      active
+                                        ? 'bg-[#005A36] text-white border-[#005A36]'
+                                        : 'bg-white text-slate-700 border-slate-300 hover:border-[#005A36] hover:bg-emerald-50'
+                                    }`}
+                                  >
+                                    {p.letter}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-500">
+                              <span className="truncate font-medium text-slate-700">
+                                {selectedPilos.length > 0 ? `Selected: ${selectedPilos.join(', ')}` : 'None selected'}
+                              </span>
+                              {selectedPilos.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [...content.cilos];
+                                    next[idx] = { ...next[idx], mappedPilo: '' };
+                                    setContent({ ...content, cilos: next });
+                                  }}
+                                  className="text-rose-600 hover:underline cursor-pointer shrink-0 ml-1"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          {PEO_KEYS.map((key) => (
+                            <td key={key} className="text-center border-r border-black align-middle p-1">
+                              <CheckmarkToggle
+                                checked={row[key]}
+                                label={`CILO ${idx + 1} — ${PEO_LABELS[key]}`}
+                                onToggle={() => {
+                                  const next = [...content.cilos];
+                                  next[idx] = { ...next[idx], [key]: !row[key] };
+                                  setContent({ ...content, cilos: next });
+                                }}
+                              />
+                            </td>
+                          ))}
+                          <td className="text-center align-middle p-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setContent({ ...content, cilos: content.cilos.filter((_, i) => i !== idx) })
+                              }
+                              className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                              title="Remove CILO"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
                 <div className="flex justify-end font-sans">
@@ -842,173 +1130,279 @@ export default function ElectronicSyllabusEditor({
               </table>
 
               {/* 7-COLUMN COURSE LEARNING PLAN TABLE */}
-              <div className="space-y-1.5 overflow-x-auto">
-                <table className="w-full border-collapse border border-black text-xs">
-                  <thead>
-                    <tr className="bg-[#D9D9D9] border-b border-black text-center">
-                      <th rowSpan={2} className="w-20 font-bold px-1.5 py-1.5 border-r border-black">Time Frame</th>
-                      <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">Intended Learning Outcome</th>
-                      <th colSpan={3} className="w-20 font-bold px-1 py-1 border-r border-black border-b border-black">
-                        TOPIC – CILO Mapping
-                      </th>
-                      <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">
-                        Assessment (Intended Learning Outcomes)
-                      </th>
-                      <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">
-                        Teaching - Learning Activities
-                      </th>
-                      <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">Learning Content</th>
-                      <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">Resources</th>
-                      <th rowSpan={2} className="w-8" />
-                    </tr>
-                    <tr className="bg-[#D9D9D9] border-b border-black text-center">
-                      <th className="w-6 font-normal py-0.5 border-r border-black">1</th>
-                      <th className="w-6 font-normal py-0.5 border-r border-black">2</th>
-                      <th className="w-6 font-normal py-0.5 border-r border-black">3</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {content.weeklyPlan.map((row, idx) => (
-                      <tr key={idx} className="border-b border-black last:border-b-0">
-                        <td className="p-0.5 border-r border-black align-top">
-                          <textarea
-                            rows={2}
-                            value={row.timeFrame}
-                            onChange={(e) => {
-                              const next = [...content.weeklyPlan];
-                              next[idx] = { ...next[idx], timeFrame: e.target.value };
-                              setContent({ ...content, weeklyPlan: next });
-                            }}
-                            placeholder="Wk 1-2"
-                            className={cellInput}
-                          />
-                        </td>
-                        <td className="p-0.5 border-r border-black align-top">
-                          <textarea
-                            rows={2}
-                            value={row.intendedLearningOutcome}
-                            onChange={(e) => {
-                              const next = [...content.weeklyPlan];
-                              next[idx] = { ...next[idx], intendedLearningOutcome: e.target.value };
-                              setContent({ ...content, weeklyPlan: next });
-                            }}
-                            className={cellInput}
-                          />
-                        </td>
-                        {(['1', '2', '3'] as const).map((cNum) => {
-                          const checked = row.ciloMapping.includes(cNum);
+              {(() => {
+                const ciloColumns = Array.from(
+                  { length: Math.max(3, content.cilos.length) },
+                  (_, i) => String(i + 1)
+                );
+                return (
+                  <div className="space-y-1.5 overflow-x-auto">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/50 px-3 py-1.5 font-sans text-[11px]">
+                      <span className="font-semibold text-[#005A36]">
+                        TOPIC – CILO Mapping quick-select (click boxes or toggle a CILO column):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {ciloColumns.map((cNum) => {
+                          const count = content.weeklyPlan.filter((r) => r.ciloMapping.includes(cNum)).length;
+                          const allChecked = content.weeklyPlan.length > 0 && count === content.weeklyPlan.length;
+                          const ciloDesc = content.cilos[Number(cNum) - 1]?.description?.trim();
                           return (
-                            <td key={cNum} className="text-center border-r border-black align-middle">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  const next = [...content.weeklyPlan];
-                                  const cur = new Set(next[idx].ciloMapping);
-                                  if (e.target.checked) cur.add(cNum);
-                                  else cur.delete(cNum);
-                                  next[idx] = { ...next[idx], ciloMapping: Array.from(cur).sort() };
-                                  setContent({ ...content, weeklyPlan: next });
-                                }}
-                                className="w-3.5 h-3.5 accent-[#005A36] cursor-pointer"
-                              />
-                            </td>
+                            <button
+                              key={cNum}
+                              type="button"
+                              title={ciloDesc ? `CILO ${cNum}: ${ciloDesc}` : `Toggle all rows for CILO ${cNum}`}
+                              onClick={() =>
+                                setContent({
+                                  ...content,
+                                  weeklyPlan: content.weeklyPlan.map((r) => {
+                                    const cur = new Set(r.ciloMapping);
+                                    if (allChecked) cur.delete(cNum);
+                                    else cur.add(cNum);
+                                    return {
+                                      ...r,
+                                      ciloMapping: Array.from(cur).sort((a, b) => Number(a) - Number(b)),
+                                    };
+                                  }),
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                                allChecked
+                                  ? 'bg-[#005A36] text-white border-[#005A36]'
+                                  : count > 0
+                                  ? 'bg-emerald-100 text-[#005A36] border-emerald-300 hover:bg-emerald-200/70'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:border-[#005A36] hover:text-[#005A36]'
+                              }`}
+                            >
+                              {allChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                              <span>
+                                CILO {cNum} ({count}/{content.weeklyPlan.length})
+                              </span>
+                            </button>
                           );
                         })}
-                        <td className="p-0.5 border-r border-black align-top">
-                          <textarea
-                            rows={2}
-                            value={row.assessment}
-                            onChange={(e) => {
-                              const next = [...content.weeklyPlan];
-                              next[idx] = { ...next[idx], assessment: e.target.value };
-                              setContent({ ...content, weeklyPlan: next });
-                            }}
-                            className={cellInput}
-                          />
-                        </td>
-                        <td className="p-0.5 border-r border-black align-top">
-                          <textarea
-                            rows={2}
-                            value={row.teachingLearningActivities}
-                            onChange={(e) => {
-                              const next = [...content.weeklyPlan];
-                              next[idx] = { ...next[idx], teachingLearningActivities: e.target.value };
-                              setContent({ ...content, weeklyPlan: next });
-                            }}
-                            className={cellInput}
-                          />
-                        </td>
-                        <td className="p-0.5 border-r border-black align-top">
-                          <textarea
-                            rows={2}
-                            value={row.learningContent}
-                            onChange={(e) => {
-                              const next = [...content.weeklyPlan];
-                              next[idx] = { ...next[idx], learningContent: e.target.value };
-                              setContent({ ...content, weeklyPlan: next });
-                            }}
-                            className={cellInput}
-                          />
-                        </td>
-                        <td className="p-0.5 border-r border-black align-top">
-                          <textarea
-                            rows={2}
-                            value={row.resources}
-                            onChange={(e) => {
-                              const next = [...content.weeklyPlan];
-                              next[idx] = { ...next[idx], resources: e.target.value };
-                              setContent({ ...content, weeklyPlan: next });
-                            }}
-                            className={cellInput}
-                          />
-                        </td>
-                        <td className="text-center align-middle p-0.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setContent({
-                                ...content,
-                                weeklyPlan: content.weeklyPlan.filter((_, i) => i !== idx),
-                              })
-                            }
-                            className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
-                            title="Remove row"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="flex justify-end font-sans">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setContent({
-                        ...content,
-                        weeklyPlan: [
-                          ...content.weeklyPlan,
-                          {
-                            timeFrame: '',
-                            intendedLearningOutcome: '',
-                            ciloMapping: [],
-                            assessment: '',
-                            teachingLearningActivities: '',
-                            learningContent: '',
-                            resources: '',
-                          },
-                        ],
-                      })
-                    }
-                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#005A36] border border-emerald-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Learning Plan Row</span>
-                  </button>
-                </div>
-              </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setContent({
+                              ...content,
+                              weeklyPlan: content.weeklyPlan.map((r) => ({ ...r, ciloMapping: [] })),
+                            })
+                          }
+                          className="rounded-md border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-600 hover:border-rose-300 hover:text-rose-600 transition-colors cursor-pointer"
+                        >
+                          Clear marks
+                        </button>
+                      </div>
+                    </div>
+
+                    <table className="w-full border-collapse border border-black text-xs">
+                      <thead>
+                        <tr className="bg-[#D9D9D9] border-b border-black text-center">
+                          <th rowSpan={2} className="w-20 font-bold px-1.5 py-1.5 border-r border-black">Time Frame</th>
+                          <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">Intended Learning Outcome</th>
+                          <th colSpan={ciloColumns.length} className="font-bold px-1 py-1 border-r border-black border-b border-black">
+                            TOPIC – CILO Mapping
+                          </th>
+                          <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">
+                            Assessment (Intended Learning Outcomes)
+                          </th>
+                          <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">
+                            Teaching - Learning Activities
+                          </th>
+                          <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">Learning Content</th>
+                          <th rowSpan={2} className="font-bold px-1.5 py-1.5 border-r border-black">Resources</th>
+                          <th rowSpan={2} className="w-8" />
+                        </tr>
+                        <tr className="bg-[#D9D9D9] border-b border-black text-center">
+                          {ciloColumns.map((cNum) => {
+                            const allChecked =
+                              content.weeklyPlan.length > 0 &&
+                              content.weeklyPlan.every((r) => r.ciloMapping.includes(cNum));
+                            const ciloDesc = content.cilos[Number(cNum) - 1]?.description?.trim();
+                            return (
+                              <th key={cNum} className="w-8 font-normal p-0 border-r border-black">
+                                <button
+                                  type="button"
+                                  title={
+                                    ciloDesc
+                                      ? `CILO ${cNum}: ${ciloDesc} (click to toggle all)`
+                                      : `Click to toggle all rows for CILO ${cNum}`
+                                  }
+                                  onClick={() =>
+                                    setContent({
+                                      ...content,
+                                      weeklyPlan: content.weeklyPlan.map((r) => {
+                                        const cur = new Set(r.ciloMapping);
+                                        if (allChecked) cur.delete(cNum);
+                                        else cur.add(cNum);
+                                        return {
+                                          ...r,
+                                          ciloMapping: Array.from(cur).sort((a, b) => Number(a) - Number(b)),
+                                        };
+                                      }),
+                                    })
+                                  }
+                                  className="w-full py-1 font-semibold hover:bg-black/10 transition-colors cursor-pointer"
+                                >
+                                  {cNum}
+                                </button>
+                              </th>
+                            );
+                          })}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {content.weeklyPlan.map((row, idx) => (
+                          <tr key={idx} className="border-b border-black last:border-b-0">
+                            <td className="p-0.5 border-r border-black align-top">
+                              <textarea
+                                rows={2}
+                                value={row.timeFrame}
+                                onChange={(e) => {
+                                  const next = [...content.weeklyPlan];
+                                  next[idx] = { ...next[idx], timeFrame: e.target.value };
+                                  setContent({ ...content, weeklyPlan: next });
+                                }}
+                                placeholder="Wk 1-2"
+                                className={cellInput}
+                              />
+                            </td>
+                            <td className="p-0.5 border-r border-black align-top">
+                              <textarea
+                                rows={2}
+                                value={row.intendedLearningOutcome}
+                                onChange={(e) => {
+                                  const next = [...content.weeklyPlan];
+                                  next[idx] = { ...next[idx], intendedLearningOutcome: e.target.value };
+                                  setContent({ ...content, weeklyPlan: next });
+                                }}
+                                className={cellInput}
+                              />
+                            </td>
+                            {ciloColumns.map((cNum) => {
+                              const checked = row.ciloMapping.includes(cNum);
+                              const ciloDesc = content.cilos[Number(cNum) - 1]?.description?.trim();
+                              return (
+                                <td key={cNum} className="text-center border-r border-black align-middle p-0.5">
+                                  <CheckmarkToggle
+                                    compact
+                                    checked={checked}
+                                    label={
+                                      ciloDesc
+                                        ? `Row ${idx + 1} → CILO ${cNum}: ${ciloDesc}`
+                                        : `Row ${idx + 1} → CILO ${cNum}`
+                                    }
+                                    onToggle={() => {
+                                      const next = [...content.weeklyPlan];
+                                      const cur = new Set(next[idx].ciloMapping);
+                                      if (checked) cur.delete(cNum);
+                                      else cur.add(cNum);
+                                      next[idx] = {
+                                        ...next[idx],
+                                        ciloMapping: Array.from(cur).sort((a, b) => Number(a) - Number(b)),
+                                      };
+                                      setContent({ ...content, weeklyPlan: next });
+                                    }}
+                                  />
+                                </td>
+                              );
+                            })}
+                            <td className="p-0.5 border-r border-black align-top">
+                              <textarea
+                                rows={2}
+                                value={row.assessment}
+                                onChange={(e) => {
+                                  const next = [...content.weeklyPlan];
+                                  next[idx] = { ...next[idx], assessment: e.target.value };
+                                  setContent({ ...content, weeklyPlan: next });
+                                }}
+                                className={cellInput}
+                              />
+                            </td>
+                            <td className="p-0.5 border-r border-black align-top">
+                              <textarea
+                                rows={2}
+                                value={row.teachingLearningActivities}
+                                onChange={(e) => {
+                                  const next = [...content.weeklyPlan];
+                                  next[idx] = { ...next[idx], teachingLearningActivities: e.target.value };
+                                  setContent({ ...content, weeklyPlan: next });
+                                }}
+                                className={cellInput}
+                              />
+                            </td>
+                            <td className="p-0.5 border-r border-black align-top">
+                              <textarea
+                                rows={2}
+                                value={row.learningContent}
+                                onChange={(e) => {
+                                  const next = [...content.weeklyPlan];
+                                  next[idx] = { ...next[idx], learningContent: e.target.value };
+                                  setContent({ ...content, weeklyPlan: next });
+                                }}
+                                className={cellInput}
+                              />
+                            </td>
+                            <td className="p-0.5 border-r border-black align-top">
+                              <textarea
+                                rows={2}
+                                value={row.resources}
+                                onChange={(e) => {
+                                  const next = [...content.weeklyPlan];
+                                  next[idx] = { ...next[idx], resources: e.target.value };
+                                  setContent({ ...content, weeklyPlan: next });
+                                }}
+                                className={cellInput}
+                              />
+                            </td>
+                            <td className="text-center align-middle p-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setContent({
+                                    ...content,
+                                    weeklyPlan: content.weeklyPlan.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                                title="Remove row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="flex justify-end font-sans">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContent({
+                            ...content,
+                            weeklyPlan: [
+                              ...content.weeklyPlan,
+                              {
+                                timeFrame: '',
+                                intendedLearningOutcome: '',
+                                ciloMapping: [],
+                                assessment: '',
+                                teachingLearningActivities: '',
+                                learningContent: '',
+                                resources: '',
+                              },
+                            ],
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#005A36] border border-emerald-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Learning Plan Row</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* INTEGRATION SCHEMES */}
               <div className="space-y-1.5">
@@ -1062,7 +1456,39 @@ export default function ElectronicSyllabusEditor({
                     </tr>
                   </tbody>
                 </table>
-                <div className="flex justify-end font-sans">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-sans">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] font-semibold text-slate-500 mr-1">USJ-R Core Values:</span>
+                    {CORE_VALUE_OPTIONS.map((cv) => {
+                      const alreadyAdded = content.integrationSchemes.some((item) =>
+                        item.coreValue.toLowerCase().includes(cv.toLowerCase())
+                      );
+                      return (
+                        <button
+                          key={cv}
+                          type="button"
+                          onClick={() => {
+                            if (alreadyAdded) return;
+                            setContent({
+                              ...content,
+                              integrationSchemes: [
+                                ...content.integrationSchemes,
+                                { coreValue: `${cv}.`, description: '' },
+                              ],
+                            });
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                            alreadyAdded
+                              ? 'bg-emerald-100 text-[#005A36] border-emerald-300 cursor-default'
+                              : 'bg-white text-slate-700 border-slate-300 hover:border-[#005A36] hover:text-[#005A36] cursor-pointer'
+                          }`}
+                        >
+                          {alreadyAdded ? <Check className="h-3 w-3 stroke-[3]" /> : <Plus className="h-3 w-3" />}
+                          <span>{cv}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <button
                     type="button"
                     onClick={() =>
