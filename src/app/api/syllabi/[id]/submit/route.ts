@@ -5,6 +5,7 @@ import { logAuditEvent } from '@/lib/audit';
 import { createNotification } from '@/lib/notifications';
 import { SYLLABUS_STATUS } from '@/lib/status';
 import { getFacultyEditPermissionForSyllabus } from '@/lib/edit-permissions';
+import { isFacultySessionUser, isSyllabusAssignedToFaculty } from '@/lib/faculty-access';
 
 export async function POST(
   req: NextRequest,
@@ -32,7 +33,13 @@ export async function POST(
       return NextResponse.json({ error: 'Forbidden: You may only submit syllabi within your assigned department.' }, { status: 403 });
     }
 
-    if (user.role === 'Educator' || user.role === 'Faculty') {
+    if (isFacultySessionUser(user)) {
+      if (!isSyllabusAssignedToFaculty(syllabus, user)) {
+        return NextResponse.json(
+          { error: 'Forbidden: You may only submit syllabi for subjects assigned to you.' },
+          { status: 403 }
+        );
+      }
       const perm = await getFacultyEditPermissionForSyllabus(syllabus.id, currentUserIdInt);
       if (!perm.hasPermission) {
         return NextResponse.json({

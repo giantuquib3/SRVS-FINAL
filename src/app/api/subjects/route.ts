@@ -6,6 +6,7 @@ import { getDepartmentName } from '@/lib/departments';
 import { SYLLABUS_STATUS, DEFAULT_ACADEMIC_YEAR } from '@/lib/status';
 import { createDefaultSyllabusContent } from '@/lib/syllabus-template';
 import { getFacultyEditPermissionsMap } from '@/lib/edit-permissions';
+import { buildFacultySubjectWhere, isFacultySessionUser } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,50 +21,55 @@ export async function GET(req: NextRequest) {
     const semester = searchParams.get('semester');
     const yearLevel = searchParams.get('yearLevel');
 
-    const where: any = {};
+    const andFilters: any[] = [];
 
-    // Department Isolation
+    // Department & Faculty Assignment Isolation
     if (user?.role === 'DepartmentHead') {
       const deptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
-      if (!deptCode) return NextResponse.json({ subjects: [], courses: [] });
-      where.departmentId = deptCode;
+      if (!deptCode) return NextResponse.json({ subjects: [], courses: [], total: 0 });
+      andFilters.push({ departmentId: deptCode });
     } else if (user?.role === 'Dean') {
       const deptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
       if (deptCode) {
-        where.departmentId = deptCode;
+        andFilters.push({ departmentId: deptCode });
       } else if (departmentId) {
-        where.departmentId = String(departmentId).trim().toUpperCase();
+        andFilters.push({ departmentId: String(departmentId).trim().toUpperCase() });
       }
-    } else if (user?.role === 'Educator' || user?.role === 'Faculty') {
-      const deptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
-      if (deptCode) where.departmentId = deptCode;
+    } else if (isFacultySessionUser(user)) {
+      const facultyWhere = buildFacultySubjectWhere(user);
+      if (!facultyWhere) return NextResponse.json({ subjects: [], courses: [], total: 0 });
+      andFilters.push(facultyWhere);
     } else if (departmentId) {
-      where.departmentId = String(departmentId).trim().toUpperCase();
+      andFilters.push({ departmentId: String(departmentId).trim().toUpperCase() });
     }
 
     // subjectId: internal database record ID
     if (subjectIdParam) {
       const parsedId = parseInt(subjectIdParam, 10);
       if (!isNaN(parsedId)) {
-        where.id = parsedId;
+        andFilters.push({ id: parsedId });
       }
     }
 
     // subjectCode: institutional subject code (e.g., CPE101)
     if (subjectCodeParam) {
-      where.code = subjectCodeParam.trim().toUpperCase();
+      andFilters.push({ code: subjectCodeParam.trim().toUpperCase() });
     }
 
-    if (semester) where.semester = semester;
-    if (yearLevel) where.yearLevel = yearLevel;
+    if (semester) andFilters.push({ semester });
+    if (yearLevel) andFilters.push({ yearLevel });
 
     if (search) {
-      where.OR = [
-        { code: { contains: search, mode: 'insensitive' } },
-        { title: { contains: search, mode: 'insensitive' } },
-        { professorName: { contains: search, mode: 'insensitive' } },
-      ];
+      andFilters.push({
+        OR: [
+          { code: { contains: search, mode: 'insensitive' } },
+          { title: { contains: search, mode: 'insensitive' } },
+          { professorName: { contains: search, mode: 'insensitive' } },
+        ],
+      });
     }
+
+    const where: any = andFilters.length > 0 ? { AND: andFilters } : {};
 
     const subjects = await prisma.subject.findMany({
       where,
@@ -225,12 +231,6 @@ export async function POST(req: NextRequest) {
           select: { id: true },
         })
       : null;
-    if (!instructorUser) {
-      instructorUser = await prisma.user.findFirst({
-        where: { role: { in: ['Educator', 'Faculty'] }, departmentId: deptCode, accountStatus: 'Active' },
-        select: { id: true },
-      });
-    }
     const creatorIdInt = parseInt(user.id, 10) || 0;
     const instructorIdInt = instructorUser?.id ?? creatorIdInt;
     const initialTemplate = createDefaultSyllabusContent(subject, dbDepartment.name || getDepartmentName(deptCode));
@@ -368,6 +368,25 @@ export async function PUT(req: NextRequest) {
       where: { id: subject.id },
       data: updateData,
     });
+
+    // Keep syllabus instructorId in sync with subject faculty assignment
+    if (facultyAssignmentChanged) {
+      let nextInstructorId = parseInt(user.id, 10) || 0;
+      if (updateData.professorName) {
+        const matchedFaculty = await prisma.user.findFirst({
+          where: {
+            fullName: { equals: updateData.professorName, mode: 'insensitive' },
+            departmentId: updated.departmentId,
+          },
+          select: { id: true },
+        });
+        if (matchedFaculty) nextInstructorId = matchedFaculty.id;
+      }
+      await prisma.syllabus.updateMany({
+        where: { subjectId: subject.id },
+        data: { instructorId: nextInstructorId },
+      });
+    }
 
     const auditAction = facultyAssignmentChanged ? 'FacultyAssigned' : 'UpdateSubject';
     const auditDesc = facultyAssignmentChanged

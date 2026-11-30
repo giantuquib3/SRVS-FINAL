@@ -7,6 +7,7 @@ import { getDepartmentName } from '@/lib/departments';
 import { SYLLABUS_STATUS, PROPOSAL_VERSION_OFFSET } from '@/lib/status';
 import { normalizeSyllabusContent, extractReviewComments } from '@/lib/syllabus-template';
 import { getFacultyEditPermissionForSyllabus } from '@/lib/edit-permissions';
+import { isFacultySessionUser, isSyllabusAssignedToFaculty } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,12 +49,20 @@ export async function GET(
 
     // Department isolation for DepartmentHead & Faculty
     if (
-      (user.role === 'DepartmentHead' || user.role === 'Educator' || user.role === 'Faculty') &&
+      (user.role === 'DepartmentHead' || isFacultySessionUser(user)) &&
       (!userDeptCode || userDeptCode !== syllabus.departmentId.toUpperCase())
     ) {
       return NextResponse.json({
         error: `Access denied: You may only view syllabi within your assigned department (${userDeptCode || 'None'}).`,
       }, { status: 403 });
+    }
+
+    // Strict Faculty Assignment Isolation: Faculty may ONLY view syllabi for subjects assigned to them
+    if (isFacultySessionUser(user) && !isSyllabusAssignedToFaculty(syllabus, user)) {
+      return NextResponse.json(
+        { error: 'Access denied: You may only view syllabi for subjects assigned to you.' },
+        { status: 403 }
+      );
     }
 
     // Dean with assigned department check (if Dean has departmentId=null, Dean can view all departments)
@@ -240,8 +249,14 @@ export async function PATCH(
       }, { status: 403 });
     }
 
-    // Rule: Faculty MUST obtain approved edit permission from their Department Head BEFORE editing!
+    // Rule: Faculty may ONLY edit subjects assigned to them, AND MUST obtain approved edit permission from their Department Head BEFORE editing!
     if (isFacultyInDept) {
+      if (!isSyllabusAssignedToFaculty(syllabus, user)) {
+        return NextResponse.json(
+          { error: 'Forbidden: You may only edit syllabi for subjects assigned to you.' },
+          { status: 403 }
+        );
+      }
       const perm = await getFacultyEditPermissionForSyllabus(syllabus.id, currentUserIdInt);
       if (!perm.hasPermission) {
         return NextResponse.json(

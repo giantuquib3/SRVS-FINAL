@@ -14,6 +14,7 @@ import {
 } from '@/lib/status';
 import { normalizeSyllabusContent, extractReviewComments } from '@/lib/syllabus-template';
 import { getFacultyEditPermissionsMap } from '@/lib/edit-permissions';
+import { buildFacultySyllabusWhere, isFacultySessionUser } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,66 +42,73 @@ export async function GET(req: NextRequest) {
     const subjectCodeParam = searchParams.get('subjectCode') || searchParams.get('courseCode');
     const instructorParam = searchParams.get('instructorId') || searchParams.get('idNumber');
 
-    const where: any = {};
+    const andFilters: any[] = [];
+    const statusFilterObj: any = {};
 
-    // Role & Department-Level Data Isolation
+    // Role, Department & Faculty Assignment Isolation
     if (user?.role === 'Registrar' || user?.role === 'VPAcademics' || user?.role === 'Admin') {
-      applyStatusFilter(where, status);
-      if (departmentId) where.departmentId = String(departmentId).trim().toUpperCase();
+      applyStatusFilter(statusFilterObj, status);
+      if (Object.keys(statusFilterObj).length > 0) andFilters.push(statusFilterObj);
+      if (departmentId) andFilters.push({ departmentId: String(departmentId).trim().toUpperCase() });
     } else if (user?.role === 'Dean') {
       const deptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
       if (deptCode) {
-        where.departmentId = deptCode;
+        andFilters.push({ departmentId: deptCode });
       } else if (departmentId) {
-        where.departmentId = String(departmentId).trim().toUpperCase();
+        andFilters.push({ departmentId: String(departmentId).trim().toUpperCase() });
       }
-      applyStatusFilter(where, status);
+      applyStatusFilter(statusFilterObj, status);
+      if (Object.keys(statusFilterObj).length > 0) andFilters.push(statusFilterObj);
     } else if (user?.role === 'DepartmentHead') {
       const deptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
       if (!deptCode) return NextResponse.json({ syllabi: [], total: 0 });
-      where.departmentId = deptCode;
-      applyStatusFilter(where, status);
-    } else if (user?.role === 'Educator' || user?.role === 'Faculty') {
-      const deptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
-      if (deptCode) where.departmentId = deptCode;
-      applyStatusFilter(where, status);
-      if (mySyllabi) {
-        const uid = parseInt(user.id, 10) || 0;
-        where.OR = [
-          { instructorId: uid },
-          { versions: { some: { editorId: uid } } },
-        ];
-      }
+      andFilters.push({ departmentId: deptCode });
+      applyStatusFilter(statusFilterObj, status);
+      if (Object.keys(statusFilterObj).length > 0) andFilters.push(statusFilterObj);
+    } else if (isFacultySessionUser(user)) {
+      // Faculty may ONLY view syllabi for subjects assigned to them
+      const facultyWhere = buildFacultySyllabusWhere(user);
+      if (!facultyWhere) return NextResponse.json({ syllabi: [], total: 0 });
+      andFilters.push(facultyWhere);
+      applyStatusFilter(statusFilterObj, status);
+      if (Object.keys(statusFilterObj).length > 0) andFilters.push(statusFilterObj);
     } else {
-      where.status = SYLLABUS_STATUS.APPROVED;
+      andFilters.push({ status: SYLLABUS_STATUS.APPROVED });
     }
 
-    if (semester) where.semester = semester;
-    if (academicYear) where.academicYear = academicYear;
+    if (semester) andFilters.push({ semester });
+    if (academicYear) andFilters.push({ academicYear });
 
     if (subjectIdParam) {
       const parsedSubjectId = parseInt(subjectIdParam, 10);
-      if (!isNaN(parsedSubjectId)) where.subjectId = parsedSubjectId;
+      if (!isNaN(parsedSubjectId)) andFilters.push({ subjectId: parsedSubjectId });
     }
 
     if (subjectCodeParam) {
-      where.subject = { ...(where.subject || {}), code: subjectCodeParam.trim().toUpperCase() };
+      andFilters.push({ subject: { code: subjectCodeParam.trim().toUpperCase() } });
     }
 
-    if (instructorParam) {
+    // Prevent faculty from overriding scoping with another instructorId query param
+    if (instructorParam && !isFacultySessionUser(user)) {
       const parsedInstId = parseInt(instructorParam, 10);
-      if (!isNaN(parsedInstId)) where.instructorId = parsedInstId;
+      if (!isNaN(parsedInstId)) andFilters.push({ instructorId: parsedInstId });
     }
 
     if (search) {
-      where.subject = {
-        ...(where.subject || {}),
-        OR: [
-          { code: { contains: search, mode: 'insensitive' } },
-          { title: { contains: search, mode: 'insensitive' } },
-        ],
-      };
+      andFilters.push({
+        subject: {
+          OR: [
+            { code: { contains: search, mode: 'insensitive' } },
+            { title: { contains: search, mode: 'insensitive' } },
+          ],
+        },
+      });
     }
+
+    // Keep legacy `mySyllabi` parameter recognized without widening faculty access
+    void mySyllabi;
+
+    const where: any = andFilters.length > 0 ? { AND: andFilters } : {};
 
     const syllabi = await prisma.syllabus.findMany({
       where,

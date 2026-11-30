@@ -4,6 +4,7 @@ import { getSessionFromRequest } from '@/lib/auth';
 import { getDepartmentName } from '@/lib/departments';
 import { extractReviewComments } from '@/lib/syllabus-template';
 import { getFacultyEditPermissionForSyllabus } from '@/lib/edit-permissions';
+import { isFacultySessionUser, isSyllabusAssignedToFaculty } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,10 +32,16 @@ export async function GET(
 
     const userDeptCode = user.departmentId ? String(user.departmentId).trim().toUpperCase() : null;
     if (
-      (user.role === 'DepartmentHead' || user.role === 'Educator' || user.role === 'Faculty') &&
+      (user.role === 'DepartmentHead' || isFacultySessionUser(user)) &&
       (!userDeptCode || userDeptCode !== syllabus.departmentId.toUpperCase())
     ) {
       return NextResponse.json({ error: 'Access restricted to your assigned department syllabi.' }, { status: 403 });
+    }
+    if (isFacultySessionUser(user) && !isSyllabusAssignedToFaculty(syllabus, user)) {
+      return NextResponse.json(
+        { error: 'Access denied: You may only view revision history for subjects assigned to you.' },
+        { status: 403 }
+      );
     }
 
     const versions = await prisma.syllabusVersion.findMany({

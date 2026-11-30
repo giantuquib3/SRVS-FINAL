@@ -4,6 +4,7 @@ import { getSessionFromRequest } from '@/lib/auth';
 import { getDepartmentName } from '@/lib/departments';
 import { SYLLABUS_STATUS } from '@/lib/status';
 import { countPendingEditRequestsForDepartment, listEditRequests } from '@/lib/edit-permissions';
+import { buildFacultySyllabusWhere } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -160,22 +161,51 @@ export async function GET(req: NextRequest) {
       const deptName = dbDept?.name || getDepartmentName(deptCode);
       const educatorIntId = !isNaN(parseInt(currentUserId, 10)) ? parseInt(currentUserId, 10) : 0;
 
-      const deptWhere = deptCode ? { departmentId: deptCode } : {};
+      const assignedWhere = buildFacultySyllabusWhere(user);
+      if (!assignedWhere) {
+        return NextResponse.json({
+          role: 'Educator',
+          department: deptCode ? { id: deptCode, code: deptCode, name: deptName } : null,
+          stats: {
+            totalMySyllabi: 0,
+            draftCount: 0,
+            submittedCount: 0,
+            approvedCount: 0,
+            rejectedCount: 0,
+            grantedEditPermissions: 0,
+            pendingEditRequests: 0,
+          },
+          recentSyllabi: [],
+        });
+      }
 
-      const [totalMySyllabi, draftCount, submittedCount, approvedCount, rejectedCount, recentSyllabi, myEditReqs] =
+      const [assignedSyllabi, draftCount, submittedCount, approvedCount, rejectedCount, recentSyllabi, myEditReqs] =
         await Promise.all([
-          prisma.syllabus.count({ where: deptWhere }),
-          prisma.syllabusVersion.count({ where: { editorId: educatorIntId, approvalStatus: SYLLABUS_STATUS.DRAFT } }),
+          prisma.syllabus.findMany({ where: assignedWhere, select: { id: true } }),
+          prisma.syllabusVersion.count({
+            where: {
+              editorId: educatorIntId,
+              approvalStatus: SYLLABUS_STATUS.DRAFT,
+              syllabus: assignedWhere,
+            },
+          }),
           prisma.syllabusVersion.count({
             where: {
               editorId: educatorIntId,
               approvalStatus: { in: [SYLLABUS_STATUS.SUBMITTED, SYLLABUS_STATUS.UNDER_REVIEW] },
+              syllabus: assignedWhere,
             },
           }),
-          prisma.syllabus.count({ where: { ...deptWhere, status: SYLLABUS_STATUS.APPROVED } }),
-          prisma.syllabusVersion.count({ where: { editorId: educatorIntId, approvalStatus: SYLLABUS_STATUS.REJECTED } }),
+          prisma.syllabus.count({ where: { AND: [assignedWhere, { status: SYLLABUS_STATUS.APPROVED }] } }),
+          prisma.syllabusVersion.count({
+            where: {
+              editorId: educatorIntId,
+              approvalStatus: SYLLABUS_STATUS.REJECTED,
+              syllabus: assignedWhere,
+            },
+          }),
           prisma.syllabus.findMany({
-            where: deptWhere,
+            where: assignedWhere,
             orderBy: { updatedAt: 'desc' },
             take: 5,
             include: {
@@ -185,6 +215,9 @@ export async function GET(req: NextRequest) {
           }),
           listEditRequests({ facultyId: educatorIntId }),
         ]);
+
+      const assignedSyllabusIds = new Set<number>(assignedSyllabi.map((s: any) => Number(s.id)));
+      const assignedEditReqs = myEditReqs.filter((r) => assignedSyllabusIds.has(Number(r.syllabusId)));
 
       const formattedSyllabi = (recentSyllabi as any[]).map((s: any) => ({
         ...s,
@@ -198,13 +231,13 @@ export async function GET(req: NextRequest) {
         role: 'Educator',
         department: deptCode ? { id: deptCode, code: deptCode, name: deptName } : null,
         stats: {
-          totalMySyllabi,
+          totalMySyllabi: assignedSyllabi.length,
           draftCount,
           submittedCount,
           approvedCount,
           rejectedCount,
-          grantedEditPermissions: myEditReqs.filter((r) => r.status === 'APPROVED').length,
-          pendingEditRequests: myEditReqs.filter((r) => r.status === 'PENDING').length,
+          grantedEditPermissions: assignedEditReqs.filter((r) => r.status === 'APPROVED').length,
+          pendingEditRequests: assignedEditReqs.filter((r) => r.status === 'PENDING').length,
         },
         recentSyllabi: formattedSyllabi,
       });

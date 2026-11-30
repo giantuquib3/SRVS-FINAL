@@ -3,6 +3,7 @@ import { getSessionFromRequest } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { roleLabel, formatShortVersionLabel } from '@/lib/status';
 import { listEditRequests } from '@/lib/edit-permissions';
+import { buildFacultySyllabusWhere, isSyllabusAssignedToFaculty } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +88,11 @@ export async function GET(req: NextRequest) {
       }
     } else if (user.role === 'Educator' || user.role === 'Faculty') {
       const currentUserIdInt = parseInt(user.id, 10) || 0;
-      const [myEditRequests, recentReviewedVersions] = await Promise.all([
+      const assignedWhere = buildFacultySyllabusWhere(user);
+      const [assignedSyllabi, myEditRequests, recentReviewedVersions] = await Promise.all([
+        assignedWhere
+          ? prisma.syllabus.findMany({ where: assignedWhere, select: { id: true } })
+          : Promise.resolve([]),
         listEditRequests({ facultyId: currentUserIdInt }),
         prisma.syllabusVersion.findMany({
           where: {
@@ -97,14 +102,25 @@ export async function GET(req: NextRequest) {
           },
           include: {
             reviewedBy: { select: { fullName: true } },
-            syllabus: { include: { subject: { select: { code: true, title: true } } } },
+            syllabus: {
+              select: {
+                id: true,
+                departmentId: true,
+                instructorId: true,
+                subject: { select: { code: true, title: true, departmentId: true, professorName: true } },
+              },
+            },
           },
           orderBy: { reviewedAt: 'desc' },
-          take: 8,
+          take: 12,
         }),
       ]);
 
-      for (const reqItem of myEditRequests.filter((r) => r.status === 'APPROVED' || r.status === 'REJECTED').slice(0, 6)) {
+      const assignedSyllabusIds = new Set<number>((assignedSyllabi as any[]).map((s: any) => Number(s.id)));
+
+      for (const reqItem of myEditRequests
+        .filter((r) => assignedSyllabusIds.has(Number(r.syllabusId)) && (r.status === 'APPROVED' || r.status === 'REJECTED'))
+        .slice(0, 6)) {
         notifications.push({
           id: `fac-edit-req-${reqItem.id}`,
           title:
@@ -121,6 +137,7 @@ export async function GET(req: NextRequest) {
       }
 
       for (const v of recentReviewedVersions) {
+        if (!isSyllabusAssignedToFaculty(v.syllabus, user)) continue;
         if (
           v.versionNumber === 1 &&
           (String(v.changeSummary || '').startsWith('Initial syllabus') ||

@@ -166,8 +166,9 @@ export default function SubjectsPage() {
   };
 
   const role = currentUser?.role;
+  const isFaculty = role === 'Educator' || role === 'Faculty';
   const canEditCourses = role === 'DepartmentHead' || role === 'Admin';
-  const canAuthorSyllabus = role === 'Educator' || role === 'Faculty' || role === 'DepartmentHead';
+  const canAuthorSyllabus = isFaculty || role === 'DepartmentHead';
   const isGlobalViewer = role === 'Registrar' || role === 'VPAcademics';
   const canSwitchDepartments =
     role === 'Admin' || isGlobalViewer || (role === 'Dean' && !currentUser?.departmentCode);
@@ -181,6 +182,8 @@ export default function SubjectsPage() {
         description={
           canSwitchDepartments
             ? 'Courses and their syllabi across all departments.'
+            : isFaculty
+            ? 'Courses and syllabi assigned to you.'
             : `Courses and syllabi in ${currentUser?.departmentName || userDeptCode || 'your department'}.`
         }
         actions={
@@ -198,7 +201,7 @@ export default function SubjectsPage() {
           value={search}
           onChange={setSearch}
           onSubmit={fetchSubjects}
-          placeholder="Search by code, title, or faculty"
+          placeholder={isFaculty ? 'Search your assigned courses by code or title' : 'Search by code, title, or faculty'}
           className="flex-1"
         />
         {canSwitchDepartments && (
@@ -217,7 +220,15 @@ export default function SubjectsPage() {
         <LoadingState />
       ) : subjects.length === 0 ? (
         <div className="card">
-          <EmptyState icon={BookOpen} title="No courses found" description="Try a different search or department." />
+          <EmptyState
+            icon={BookOpen}
+            title={isFaculty && !search.trim() ? 'No assigned courses yet' : 'No courses found'}
+            description={
+              isFaculty && !search.trim()
+                ? 'Courses assigned to you by your Department Head will appear here.'
+                : 'Try a different search or department.'
+            }
+          />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

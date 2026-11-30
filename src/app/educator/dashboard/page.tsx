@@ -21,7 +21,6 @@ type Filter = 'ALL' | 'GRANTED' | 'PERM_PENDING' | 'SUBMITTED' | 'REJECTED';
 
 export default function EducatorDashboard() {
   const [data, setData] = useState<any>(null);
-  const [currentUser, setCurrentUser] = useState<any>(null);
   const [syllabi, setSyllabi] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState<Filter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -35,32 +34,20 @@ export default function EducatorDashboard() {
     currentVersionNumber: number;
   } | null>(null);
 
-  const isMine = (s: any, user: any) => {
-    if (!user) return false;
-    const uName = (user.fullName || '').trim().toLowerCase();
-    return s.instructorId === Number(user.id) || (uName && (s.subject?.professorName || '').trim().toLowerCase() === uName);
-  };
-
   const fetchEducatorData = async () => {
     setLoading(true);
     try {
-      const [meRes, statsRes, syllabiRes] = await Promise.all([
-        fetch('/api/auth/me'),
+      const [statsRes, syllabiRes] = await Promise.all([
         fetch('/api/dashboard/stats'),
         fetch('/api/syllabi?status=ALL'),
       ]);
-      const meData = meRes.ok ? await meRes.json() : null;
-      const loggedUser = meData?.user || null;
-      setCurrentUser(loggedUser);
       setData(await statsRes.json());
 
-      // Granted edit access first, then courses assigned to me, then by course code
+      // Granted edit access first, then sorted by course code
       const list: any[] = (await syllabiRes.json()).syllabi || [];
       list.sort((a, b) => {
         const grant = Number(b.editPermissionStatus === 'APPROVED') - Number(a.editPermissionStatus === 'APPROVED');
         if (grant) return grant;
-        const mine = Number(isMine(b, loggedUser)) - Number(isMine(a, loggedUser));
-        if (mine) return mine;
         return String(a.course?.code || '').localeCompare(String(b.course?.code || ''));
       });
       setSyllabi(list);
@@ -121,8 +108,8 @@ export default function EducatorDashboard() {
         title="Faculty dashboard"
         description={
           data?.department?.name
-            ? `Syllabi in ${data.department.name}. Request edit access from your Department Head to propose changes.`
-            : 'Request edit access from your Department Head to propose syllabus changes.'
+            ? `Your assigned subjects and syllabi in ${data.department.name}. Request edit access from your Department Head to propose changes.`
+            : 'Your assigned subjects and syllabi. Request edit access from your Department Head to propose changes.'
         }
       />
 
@@ -133,7 +120,7 @@ export default function EducatorDashboard() {
       )}
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <StatCard label="All syllabi" value={syllabi.length} icon={Layers} active={statusFilter === 'ALL'} onClick={() => setStatusFilter('ALL')} />
+        <StatCard label="Assigned syllabi" value={syllabi.length} icon={Layers} active={statusFilter === 'ALL'} onClick={() => setStatusFilter('ALL')} />
         <StatCard
           label="Edit access"
           value={stats.grantedEditPermissions ?? syllabi.filter((s) => s.editPermissionStatus === 'APPROVED').length}
@@ -168,13 +155,21 @@ export default function EducatorDashboard() {
       <Card>
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm font-semibold text-slate-900">
-            Department syllabi <span className="font-normal text-slate-500">({filteredSyllabi.length})</span>
+            My assigned syllabi <span className="font-normal text-slate-500">({filteredSyllabi.length})</span>
           </p>
           <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search by code or title" className="sm:w-72" />
         </div>
 
         {filteredSyllabi.length === 0 ? (
-          <EmptyState icon={BookOpen} title="No syllabi match" description="Try a different filter or search." />
+          <EmptyState
+            icon={BookOpen}
+            title={syllabi.length === 0 ? 'No assigned syllabi yet' : 'No syllabi match'}
+            description={
+              syllabi.length === 0
+                ? 'Subjects assigned to you by your Department Head will appear here.'
+                : 'Try a different filter or search.'
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="data-table">
@@ -204,7 +199,6 @@ export default function EducatorDashboard() {
                       <td>
                         <div className="flex items-center gap-1.5">
                           <span className="code">{s.course.code}</span>
-                          {isMine(s, currentUser) && <Badge >Assigned to you</Badge>}
                         </div>
                         <p className="text-slate-900">{s.course.title}</p>
                         <p className="text-xs text-slate-500">{s.semester}</p>

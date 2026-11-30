@@ -9,6 +9,7 @@ import {
   createEditPermissionRequest,
   SyllabusEditRequestDTO,
 } from '@/lib/edit-permissions';
+import { isSyllabusAssignedToFaculty } from '@/lib/faculty-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,6 +121,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error: `Forbidden: You may only request edit permission for syllabi within your assigned department (${userDeptCode || 'None'}).`,
+        },
+        { status: 403 }
+      );
+    }
+
+    if (!isSyllabusAssignedToFaculty(syllabus, user)) {
+      return NextResponse.json(
+        {
+          error: 'Forbidden: You may only request edit permission for subjects assigned to you.',
         },
         { status: 403 }
       );
